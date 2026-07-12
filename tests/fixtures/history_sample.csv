@@ -1,9 +1,0 @@
-"station_id","num_bikes_available","is_charging_station","status","traffic","num_bikes_available_types.mechanical","num_bikes_available_types.ebike","num_docks_available","last_reported","is_installed","is_renting","is_returning","last_updated","ttl"
-1,2,TRUE,"IN_SERVICE",NA,1,1,40,1774994401,1,1,1,1774994401,0
-1,1,TRUE,"IN_SERVICE",NA,1,0,41,1774998001,1,1,1,1774998001,0
-1,14,TRUE,"IN_SERVICE",NA,10,4,28,1775080801,1,1,1,1775080801,0
-1,38,TRUE,"IN_SERVICE",NA,28,10,4,1775084401,1,1,1,1775084401,0
-2,0,TRUE,"IN_SERVICE",NA,0,0,25,1774994401,1,1,1,1774994401,0
-2,3,TRUE,"IN_SERVICE",NA,2,1,22,1774998001,1,1,1,1774998001,0
-2,22,TRUE,"IN_SERVICE",NA,16,6,3,1775080801,1,1,1,1775080801,0
-2,24,TRUE,"IN_SERVICE",NA,18,6,1,1775084401,1,1,1,1775084401,0
