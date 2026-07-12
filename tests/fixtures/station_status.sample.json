@@ -1,0 +1,51 @@
+{
+  "last_updated": "2026-06-02T05:13:47.000Z",
+  "ttl": 30,
+  "version": "3.0",
+  "data": {
+    "stations": [
+      {
+        "station_id": "1",
+        "num_vehicles_available": 2,
+        "num_vehicles_disabled": 0,
+        "num_docks_available": 40,
+        "num_docks_disabled": 0,
+        "last_reported": "2026-06-02T05:13:47.000Z",
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "ICONIC",
+            "count": 1
+          },
+          {
+            "vehicle_type_id": "BOOST",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "station_id": "2",
+        "num_vehicles_available": 25,
+        "num_vehicles_disabled": 0,
+        "num_docks_available": 0,
+        "num_docks_disabled": 0,
+        "last_reported": "2026-06-02T05:13:47.000Z",
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "ICONIC",
+            "count": 20
+          },
+          {
+            "vehicle_type_id": "BOOST",
+            "count": 5
+          }
+        ]
+      }
+    ]
+  }
+}

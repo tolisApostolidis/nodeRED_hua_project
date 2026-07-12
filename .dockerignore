@@ -1,0 +1,10 @@
+node_modules
+data
+runtime
+outputs
+.pytest_cache
+__pycache__
+*.sqlite
+*.sqlite3
+*.db
+*.log

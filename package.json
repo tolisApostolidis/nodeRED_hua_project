@@ -1,0 +1,30 @@
+{
+  "name": "bicing-lambda-smart-city",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Node-RED + Docker Lambda architecture implementation for Bicing Barcelona smart-city event detection.",
+  "scripts": {
+    "test": "npm run test:js && npm run test:py",
+    "test:js": "node --test tests/js/*.test.mjs",
+    "test:py": "python -m pytest tests/python -q",
+    "lint:flows": "node scripts/validate-flows.mjs",
+    "verify": "node scripts/verify.mjs",
+    "verify:offline": "node scripts/verify-offline.mjs",
+    "verify:live": "node scripts/verify.mjs",
+    "demo:e2e": "node scripts/demo-e2e.mjs",
+    "sample:fetch": "node scripts/fetch-live-sample.mjs",
+    "demo:seed-subscription": "node scripts/seed-demo-subscription.mjs",
+    "bootstrap:history": "python -m src.python.history_loader --download --archive-url https://opendata-ajuntament.barcelona.cat/data/dataset/6aa3416d-ce1a-494d-861b-7bd07f069600/resource/aa833a84-e434-4139-a578-deffd73a592a/download --data-dir data/raw --sqlite data/bicing.sqlite --max-rows 0",
+    "bootstrap:sample": "python -m src.python.history_loader --fixture tests/fixtures/history_sample.csv --sqlite data/bicing.sqlite",
+    "baselines": "python -m src.python.baselines --sqlite data/bicing.sqlite"
+  },
+  "engines": {
+    "node": ">=20.19 <23"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.10.0",
+    "mqtt": "^5.14.1"
+  },
+  "devDependencies": {}
+}

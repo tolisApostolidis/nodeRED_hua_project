@@ -1,0 +1,801 @@
+[
+  {
+    "id": "tab_api",
+    "type": "tab",
+    "label": "00 REST και συνδρομές",
+    "disabled": false,
+    "info": "Διαδρομές REST για κατάσταση, σταθμούς, γεγονότα, συνδρομές, ιστορικό και επανυπολογισμό ορίων."
+  },
+  {
+    "id": "tab_ingest",
+    "type": "tab",
+    "label": "01 Ζωντανή εισαγωγή + MQTT",
+    "disabled": false,
+    "info": "Περιοδική λήψη GBFS και συνδρομή στα θέματα ειδοποίησης MQTT."
+  },
+  {
+    "id": "tab_dashboard",
+    "type": "tab",
+    "label": "02 Πίνακας ελέγχου",
+    "disabled": false,
+    "info": "Πίνακας ελέγχου Node-RED για τις ειδοποιήσεις μετακίνησης."
+  },
+  {
+    "id": "ui_tab_bicing",
+    "type": "ui_tab",
+    "name": "Bicing Lambda",
+    "icon": "directions_bike",
+    "order": 1,
+    "disabled": false,
+    "hidden": false
+  },
+  {
+    "id": "ui_group_bicing",
+    "type": "ui_group",
+    "name": "Ειδοποιήσεις μετακίνησης",
+    "tab": "ui_tab_bicing",
+    "order": 1,
+    "disp": true,
+    "width": "24",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "mqtt_broker",
+    "type": "mqtt-broker",
+    "name": "Local Mosquitto",
+    "broker": "mosquitto",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "sessionExpiry": ""
+  },
+  {
+    "id": "http_health",
+    "type": "http in",
+    "z": "tab_api",
+    "name": "GET /api/health",
+    "url": "/api/health",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 150,
+    "y": 80,
+    "wires": [
+      [
+        "fn_health"
+      ]
+    ]
+  },
+  {
+    "id": "fn_health",
+    "type": "function",
+    "z": "tab_api",
+    "name": "Σύνοψη λειτουργίας",
+    "func": "const dbPath = env.get('BICING_SQLITE') || '/data/bicing-data/bicing.sqlite';\nlet db;\ntry {\n  db = new Database(dbPath);\n  const stations = db.prepare('select count(*) as count from stations').get().count;\n  const observations = db.prepare('select count(*) as count from observations').get().count;\n  const baselines = db.prepare('select count(*) as count from baselines').get().count;\n  const events = db.prepare('select count(*) as count from events').get().count;\n  const latest = db.prepare('select max(observed_at_iso) as latest from observations').get().latest;\n  msg.payload = { ok: true, service: 'bicing-lambda-smart-city', dbPath, stations, observations, baselines, events, latestObservation: latest };\n} catch (error) {\n  msg.statusCode = 503;\n  msg.payload = { ok: false, service: 'bicing-lambda-smart-city', dbPath, error: error.message };\n} finally {\n  if (db) db.close();\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "Database",
+        "module": "better-sqlite3"
+      }
+    ],
+    "x": 390,
+    "y": 80,
+    "wires": [
+      [
+        "http_response_health"
+      ]
+    ]
+  },
+  {
+    "id": "http_response_health",
+    "type": "http response",
+    "z": "tab_api",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "x": 660,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "http_stations",
+    "type": "http in",
+    "z": "tab_api",
+    "name": "GET /api/stations",
+    "url": "/api/stations",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 150,
+    "y": 140,
+    "wires": [
+      [
+        "fn_stations"
+      ]
+    ]
+  },
+  {
+    "id": "fn_stations",
+    "type": "function",
+    "z": "tab_api",
+    "name": "Σταθμοί με τελευταία παρατήρηση",
+    "func": "const dbPath = env.get('BICING_SQLITE') || '/data/bicing-data/bicing.sqlite';\nconst db = new Database(dbPath);\ntry {\n  const rows = db.prepare(`\n    select s.station_id as id, s.name, s.address, s.lat, s.lon, s.capacity,\n           s.is_charging_station as isChargingStation,\n           o.observed_at_iso as observedAt, o.bikes_available as bikesAvailable,\n           o.ebikes_available as ebikesAvailable, o.docks_available as docksAvailable,\n           o.bike_availability_ratio as bikeAvailabilityRatio,\n           o.dock_availability_ratio as dockAvailabilityRatio,\n           o.is_renting as isRenting, o.is_returning as isReturning\n    from stations s\n    left join observations o on o.id = (\n      select id from observations oi where oi.station_id = s.station_id order by oi.observed_at_epoch desc limit 1\n    )\n    order by cast(s.station_id as integer), s.station_id`).all();\n  msg.payload = { stations: rows.map(row => ({ ...row, isChargingStation: !!row.isChargingStation, isRenting: !!row.isRenting, isReturning: !!row.isReturning })) };\n} finally {\n  db.close();\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "Database",
+        "module": "better-sqlite3"
+      }
+    ],
+    "x": 420,
+    "y": 140,
+    "wires": [
+      [
+        "http_response_stations"
+      ]
+    ]
+  },
+  {
+    "id": "http_response_stations",
+    "type": "http response",
+    "z": "tab_api",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "x": 700,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "http_events",
+    "type": "http in",
+    "z": "tab_api",
+    "name": "GET /api/events",
+    "url": "/api/events",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 140,
+    "y": 200,
+    "wires": [
+      [
+        "fn_events"
+      ]
+    ]
+  },
+  {
+    "id": "fn_events",
+    "type": "function",
+    "z": "tab_api",
+    "name": "Πρόσφατα γεγονότα",
+    "func": "const dbPath = env.get('BICING_SQLITE') || '/data/bicing-data/bicing.sqlite';\nconst db = new Database(dbPath);\ntry {\n  const filters = [];\n  const params = { limit: Math.min(Number(msg.req.query.limit || 100), 500) };\n  if (msg.req.query.station_id) { filters.push('station_id = @stationId'); params.stationId = String(msg.req.query.station_id); }\n  if (msg.req.query.severity) { filters.push('severity = @severity'); params.severity = String(msg.req.query.severity); }\n  const where = filters.length ? `where ${filters.join(' and ')}` : '';\n  const rows = db.prepare(`select event_id as id, station_id as stationId, event_type as type, severity, observed_at as observedAt, payload_json as payloadJson from events ${where} order by observed_at desc limit @limit`).all(params);\n  msg.payload = { events: rows.map(row => ({ ...row, payload: JSON.parse(row.payloadJson), payloadJson: undefined })) };\n} finally {\n  db.close();\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "Database",
+        "module": "better-sqlite3"
+      }
+    ],
+    "x": 380,
+    "y": 200,
+    "wires": [
+      [
+        "http_response_events"
+      ]
+    ]
+  },
+  {
+    "id": "http_response_events",
+    "type": "http response",
+    "z": "tab_api",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "x": 650,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "http_history",
+    "type": "http in",
+    "z": "tab_api",
+    "name": "GET /api/stations/:id/history",
+    "url": "/api/stations/:id/history",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 180,
+    "y": 260,
+    "wires": [
+      [
+        "fn_history"
+      ]
+    ]
+  },
+  {
+    "id": "fn_history",
+    "type": "function",
+    "z": "tab_api",
+    "name": "Ιστορικό σταθμού",
+    "func": "const dbPath = env.get('BICING_SQLITE') || '/data/bicing-data/bicing.sqlite';\nconst db = new Database(dbPath);\ntry {\n  const stationId = String(msg.req.params.id);\n  const rows = db.prepare(`select observed_at_iso as observedAt, bikes_available as bikesAvailable, docks_available as docksAvailable, bike_availability_ratio as bikeAvailabilityRatio, dock_availability_ratio as dockAvailabilityRatio from observations where station_id = ? order by observed_at_epoch desc limit 240`).all(stationId).reverse();\n  msg.payload = { stationId, observations: rows };\n} finally {\n  db.close();\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "Database",
+        "module": "better-sqlite3"
+      }
+    ],
+    "x": 440,
+    "y": 260,
+    "wires": [
+      [
+        "http_response_history"
+      ]
+    ]
+  },
+  {
+    "id": "http_response_history",
+    "type": "http response",
+    "z": "tab_api",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "x": 720,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "http_subscriptions_get",
+    "type": "http in",
+    "z": "tab_api",
+    "name": "GET /api/subscriptions",
+    "url": "/api/subscriptions",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 170,
+    "y": 340,
+    "wires": [
+      [
+        "fn_subscriptions_get"
+      ]
+    ]
+  },
+  {
+    "id": "fn_subscriptions_get",
+    "type": "function",
+    "z": "tab_api",
+    "name": "Λίστα συνδρομών",
+    "func": "const dbPath = env.get('BICING_SQLITE') || '/data/bicing-data/bicing.sqlite';\nconst db = new Database(dbPath);\ntry {\n  const subscriptions = db.prepare(`select id, user_label as userLabel, station_id as stationId, direction, min_severity as minSeverity, threshold_profile as thresholdProfile, cooldown_seconds as cooldownSeconds, mqtt_topic as mqttTopic, created_at as createdAt from subscriptions order by created_at desc, id desc`).all();\n  msg.payload = { subscriptions };\n} finally {\n  db.close();\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "Database",
+        "module": "better-sqlite3"
+      }
+    ],
+    "x": 430,
+    "y": 340,
+    "wires": [
+      [
+        "http_response_subscriptions_get"
+      ]
+    ]
+  },
+  {
+    "id": "http_response_subscriptions_get",
+    "type": "http response",
+    "z": "tab_api",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "x": 720,
+    "y": 340,
+    "wires": []
+  },
+  {
+    "id": "http_subscriptions_post",
+    "type": "http in",
+    "z": "tab_api",
+    "name": "POST /api/subscriptions",
+    "url": "/api/subscriptions",
+    "method": "post",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 180,
+    "y": 400,
+    "wires": [
+      [
+        "json_subscription_body"
+      ]
+    ]
+  },
+  {
+    "id": "json_subscription_body",
+    "type": "json",
+    "z": "tab_api",
+    "name": "Ανάγνωση σώματος JSON",
+    "property": "payload",
+    "action": "",
+    "pretty": false,
+    "x": 410,
+    "y": 400,
+    "wires": [
+      [
+        "fn_subscriptions_post"
+      ]
+    ]
+  },
+  {
+    "id": "fn_subscriptions_post",
+    "type": "function",
+    "z": "tab_api",
+    "name": "Δημιουργία συνδρομής",
+    "func": "let input = msg.payload || {};\nif (Buffer.isBuffer(input)) input = input.toString('utf8');\nif (typeof input === 'string') {\n  try { input = JSON.parse(input); }\n  catch (err) { msg.statusCode = 400; msg.payload = { ok: false, error: 'Invalid JSON body' }; return msg; }\n}\nconst stationId = String(input.stationId || input.station_id || '').trim();\nif (!stationId) { msg.statusCode = 400; msg.payload = { ok: false, error: 'stationId is required' }; return msg; }\nif (!/^[A-Za-z0-9_.:-]+$/.test(stationId)) { msg.statusCode = 400; msg.payload = { ok: false, error: 'stationId contains invalid characters' }; return msg; }\nconst direction = String(input.direction || 'pickup').trim();\nif (!['pickup', 'return', 'both'].includes(direction)) { msg.statusCode = 400; msg.payload = { ok: false, error: 'direction must be pickup, return, or both' }; return msg; }\nconst minSeverity = String(input.minSeverity || input.min_severity || 'warning').trim();\nif (!['info', 'warning', 'critical'].includes(minSeverity)) { msg.statusCode = 400; msg.payload = { ok: false, error: 'minSeverity must be info, warning, or critical' }; return msg; }\nconst cooldownSeconds = Number(input.cooldownSeconds || input.cooldown_seconds || 900);\nif (!Number.isFinite(cooldownSeconds) || cooldownSeconds < 60 || cooldownSeconds > 86400) { msg.statusCode = 400; msg.payload = { ok: false, error: 'cooldownSeconds must be between 60 and 86400' }; return msg; }\nconst userLabel = String(input.userLabel || input.user_label || 'demo-user').trim().slice(0, 80) || 'demo-user';\nconst thresholdProfile = String(input.thresholdProfile || input.threshold_profile || 'baseline').trim().slice(0, 40) || 'baseline';\nconst eventType = direction === 'return' ? 'RETURN_SHORTAGE' : direction === 'both' ? '+' : 'PICKUP_SHORTAGE';\nconst mqttTopic = `bicing/alerts/${stationId}/${eventType}`;\nconst dbPath = env.get('BICING_SQLITE') || '/data/bicing-data/bicing.sqlite';\nconst db = new Database(dbPath);\ntry {\n  const exists = db.prepare('select 1 from stations where station_id = ?').get(stationId);\n  if (!exists) { msg.statusCode = 404; msg.payload = { ok: false, error: `Unknown station ${stationId}. Run live ingest first.` }; return msg; }\n  const result = db.prepare(`insert into subscriptions (user_label, station_id, direction, min_severity, threshold_profile, cooldown_seconds, mqtt_topic) values (?, ?, ?, ?, ?, ?, ?)`).run(userLabel, stationId, direction, minSeverity, thresholdProfile, Math.trunc(cooldownSeconds), mqttTopic);\n  const created = db.prepare(`select id, user_label as userLabel, station_id as stationId, direction, min_severity as minSeverity, threshold_profile as thresholdProfile, cooldown_seconds as cooldownSeconds, mqtt_topic as mqttTopic, created_at as createdAt from subscriptions where id = ?`).get(result.lastInsertRowid);\n  msg.statusCode = 201;\n  msg.payload = { ok: true, subscription: created };\n} finally {\n  db.close();\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "Database",
+        "module": "better-sqlite3"
+      }
+    ],
+    "x": 650,
+    "y": 400,
+    "wires": [
+      [
+        "http_response_subscriptions_post"
+      ]
+    ]
+  },
+  {
+    "id": "http_response_subscriptions_post",
+    "type": "http response",
+    "z": "tab_api",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "x": 930,
+    "y": 400,
+    "wires": []
+  },
+  {
+    "id": "http_subscriptions_delete",
+    "type": "http in",
+    "z": "tab_api",
+    "name": "DELETE /api/subscriptions/:id",
+    "url": "/api/subscriptions/:id",
+    "method": "delete",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 200,
+    "y": 460,
+    "wires": [
+      [
+        "fn_subscriptions_delete"
+      ]
+    ]
+  },
+  {
+    "id": "fn_subscriptions_delete",
+    "type": "function",
+    "z": "tab_api",
+    "name": "Διαγραφή συνδρομής",
+    "func": "const id = Number(msg.req.params.id);\nconst dbPath = env.get('BICING_SQLITE') || '/data/bicing-data/bicing.sqlite';\nconst db = new Database(dbPath);\ntry {\n  const result = db.prepare('delete from subscriptions where id = ?').run(id);\n  msg.payload = { ok: result.changes > 0, deleted: result.changes };\n} finally {\n  db.close();\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "Database",
+        "module": "better-sqlite3"
+      }
+    ],
+    "x": 470,
+    "y": 460,
+    "wires": [
+      [
+        "http_response_subscriptions_delete"
+      ]
+    ]
+  },
+  {
+    "id": "http_response_subscriptions_delete",
+    "type": "http response",
+    "z": "tab_api",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "x": 760,
+    "y": 460,
+    "wires": []
+  },
+  {
+    "id": "http_recompute",
+    "type": "http in",
+    "z": "tab_api",
+    "name": "POST /api/admin/recompute-baselines",
+    "url": "/api/admin/recompute-baselines",
+    "method": "post",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 220,
+    "y": 540,
+    "wires": [
+      [
+        "exec_recompute"
+      ]
+    ]
+  },
+  {
+    "id": "exec_recompute",
+    "type": "exec",
+    "z": "tab_api",
+    "command": "node /workspace/scripts/recompute-baselines.mjs --sqlite /data/bicing-data/bicing.sqlite",
+    "addpay": false,
+    "append": "",
+    "useSpawn": "false",
+    "timer": "",
+    "winHide": false,
+    "oldrc": false,
+    "name": "Επανυπολογισμός ορίων",
+    "x": 560,
+    "y": 540,
+    "wires": [
+      [
+        "fn_recompute_response"
+      ],
+      [
+        "debug_recompute_err"
+      ],
+      [
+        "debug_recompute_rc"
+      ]
+    ]
+  },
+  {
+    "id": "fn_recompute_response",
+    "type": "function",
+    "z": "tab_api",
+    "name": "Ανάγνωση αποτελέσματος ορίων",
+    "func": "try { msg.payload = JSON.parse(String(msg.payload)); } catch (error) { msg.statusCode = 500; msg.payload = { ok: false, raw: String(msg.payload), error: error.message }; }\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 830,
+    "y": 520,
+    "wires": [
+      [
+        "http_response_recompute"
+      ]
+    ]
+  },
+  {
+    "id": "http_response_recompute",
+    "type": "http response",
+    "z": "tab_api",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "x": 1080,
+    "y": 520,
+    "wires": []
+  },
+  {
+    "id": "debug_recompute_err",
+    "type": "debug",
+    "z": "tab_api",
+    "name": "recompute stderr",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 820,
+    "y": 560,
+    "wires": []
+  },
+  {
+    "id": "debug_recompute_rc",
+    "type": "debug",
+    "z": "tab_api",
+    "name": "recompute rc",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 810,
+    "y": 600,
+    "wires": []
+  },
+  {
+    "id": "inject_live_ingest",
+    "type": "inject",
+    "z": "tab_ingest",
+    "name": "Κάθε 60s ζωντανή λήψη GBFS",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "60",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "5",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 190,
+    "y": 100,
+    "wires": [
+      [
+        "exec_live_ingest"
+      ]
+    ]
+  },
+  {
+    "id": "exec_live_ingest",
+    "type": "exec",
+    "z": "tab_ingest",
+    "command": "node /workspace/scripts/live-ingest.mjs --sqlite /data/bicing-data/bicing.sqlite --mqtt mqtt://mosquitto:1883",
+    "addpay": false,
+    "append": "",
+    "useSpawn": "false",
+    "timer": "",
+    "winHide": false,
+    "oldrc": false,
+    "name": "Εκτέλεση ζωντανής εισαγωγής",
+    "x": 500,
+    "y": 100,
+    "wires": [
+      [
+        "fn_live_status"
+      ],
+      [
+        "debug_live_err"
+      ],
+      [
+        "debug_live_rc"
+      ]
+    ]
+  },
+  {
+    "id": "fn_live_status",
+    "type": "function",
+    "z": "tab_ingest",
+    "name": "Ανάγνωση στατιστικών εισαγωγής",
+    "func": "try { const data = JSON.parse(String(msg.payload)); msg.payload = data.ok ? `Ζωντανή λήψη ${data.fetchedAt}: ${data.stations} σταθμοί, ${data.observations} παρατηρήσεις, ${data.events} γεγονότα, ${data.notifications} ειδοποιήσεις` : `Η ζωντανή εισαγωγή απέτυχε: ${data.error}`; } catch (error) { msg.payload = String(msg.payload); }\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 770,
+    "y": 80,
+    "wires": [
+      [
+        "ui_text_live_status",
+        "debug_live_status"
+      ]
+    ]
+  },
+  {
+    "id": "ui_text_live_status",
+    "type": "ui_text",
+    "z": "tab_ingest",
+    "group": "ui_group_bicing",
+    "order": 2,
+    "width": 24,
+    "height": 1,
+    "name": "Live ingest status",
+    "label": "Live ingest",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "x": 1030,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "debug_live_status",
+    "type": "debug",
+    "z": "tab_ingest",
+    "name": "live ingest stdout",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1030,
+    "y": 120,
+    "wires": []
+  },
+  {
+    "id": "debug_live_err",
+    "type": "debug",
+    "z": "tab_ingest",
+    "name": "live ingest stderr",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 770,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "debug_live_rc",
+    "type": "debug",
+    "z": "tab_ingest",
+    "name": "live ingest rc",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 760,
+    "y": 180,
+    "wires": []
+  },
+  {
+    "id": "mqtt_alert_listener",
+    "type": "mqtt in",
+    "z": "tab_ingest",
+    "name": "Συνδρομή σε όλες τις ειδοποιήσεις Bicing",
+    "topic": "bicing/alerts/#",
+    "qos": "0",
+    "datatype": "json",
+    "broker": "mqtt_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 190,
+    "y": 260,
+    "wires": [
+      [
+        "fn_mqtt_alert_text"
+      ]
+    ]
+  },
+  {
+    "id": "fn_mqtt_alert_text",
+    "type": "function",
+    "z": "tab_ingest",
+    "name": "Μορφοποίηση ειδοποίησης MQTT",
+    "func": "const event = msg.payload.event || {};\nmsg.payload = `${event.severity || 'alert'} ${event.type || ''} στον σταθμό ${event.station?.id || '?'} (${msg.topic})`;\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 470,
+    "y": 260,
+    "wires": [
+      [
+        "ui_text_mqtt_alert",
+        "debug_mqtt_alert"
+      ]
+    ]
+  },
+  {
+    "id": "ui_text_mqtt_alert",
+    "type": "ui_text",
+    "z": "tab_ingest",
+    "group": "ui_group_bicing",
+    "order": 3,
+    "width": 24,
+    "height": 1,
+    "name": "Τελευταία ειδοποίηση MQTT",
+    "label": "Ειδοποίηση MQTT",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "x": 730,
+    "y": 240,
+    "wires": []
+  },
+  {
+    "id": "debug_mqtt_alert",
+    "type": "debug",
+    "z": "tab_ingest",
+    "name": "Περιεχόμενο ειδοποίησης MQTT",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 730,
+    "y": 280,
+    "wires": []
+  },
+  {
+    "id": "ui_template_dashboard",
+    "type": "ui_template",
+    "z": "tab_dashboard",
+    "group": "ui_group_bicing",
+    "name": "Πίνακας ελέγχου Bicing",
+    "order": 1,
+    "width": 24,
+    "height": 20,
+    "format": "<style>\n.bicing-shell{font-family:Inter,Arial,sans-serif;color:#172026}.bicing-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:14px}.bicing-card{border:1px solid #d8e0e8;border-radius:6px;padding:14px;background:#fff}.bicing-title{font-size:22px;font-weight:700;margin:0 0 8px}.bicing-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}.bicing-kpi{background:#f4f7f9;border-left:4px solid #0072ce;padding:10px}.bicing-kpi strong{display:block;font-size:24px}.bicing-map{position:relative;height:360px;background:linear-gradient(135deg,#eef5f8,#f8fbfd);border:1px solid #d8e0e8;overflow:hidden}.bicing-dot{position:absolute;width:8px;height:8px;border-radius:50%;background:#2e7d32;transform:translate(-50%,-50%)}.bicing-dot.warn{background:#f9a825}.bicing-dot.crit{background:#c62828}.bicing-form{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bicing-form input,.bicing-form select,.bicing-form button{height:34px;border:1px solid #c7d1db;border-radius:4px;padding:0 8px}.bicing-form button{background:#172026;color:#fff;border:0}.bicing-table{width:100%;border-collapse:collapse;font-size:12px}.bicing-table th,.bicing-table td{border-bottom:1px solid #e5ebf0;padding:6px;text-align:left}.sev-critical{color:#c62828;font-weight:700}.sev-warning{color:#9a6500;font-weight:700}@media(max-width:900px){.bicing-grid,.bicing-kpis{grid-template-columns:1fr}.bicing-form{grid-template-columns:1fr}}\n</style>\n<div class=\"bicing-shell\" ng-init=\"init()\">\n  <h2 class=\"bicing-title\">Πίνακας ελέγχου Bicing Barcelona Lambda</h2>\n  <div class=\"bicing-kpis\">\n    <div class=\"bicing-kpi\"><strong>{{health.stations || 0}}</strong><span>σταθμοί</span></div>\n    <div class=\"bicing-kpi\"><strong>{{health.observations || 0}}</strong><span>παρατηρήσεις</span></div>\n    <div class=\"bicing-kpi\"><strong>{{health.baselines || 0}}</strong><span>όρια</span></div>\n    <div class=\"bicing-kpi\"><strong>{{health.events || 0}}</strong><span>γεγονότα</span></div>\n  </div>\n  <div class=\"bicing-grid\">\n    <div class=\"bicing-card\">\n      <h3>Χάρτης κατάστασης σταθμών</h3>\n      <div class=\"bicing-map\">\n        <span ng-repeat=\"s in stations | limitTo:650\" class=\"bicing-dot\" ng-class=\"dotClass(s)\" title=\"{{s.id}} {{s.name}}\" ng-style=\"dotStyle(s)\"></span>\n      </div>\n    </div>\n    <div class=\"bicing-card\">\n      <h3>Δημιουργία συνδρομής ειδοποίησης</h3>\n      <div class=\"bicing-form\">\n        <input ng-model=\"form.userLabel\" placeholder=\"ετικέτα χρήστη\">\n        <select ng-model=\"form.stationId\" ng-options=\"s.id as (s.id + ' - ' + s.name) for s in stations\"></select>\n        <select ng-model=\"form.direction\"><option value=\"pickup\">έλλειψη ποδηλάτων</option><option value=\"return\">έλλειψη θέσεων</option><option value=\"both\">και τα δύο</option></select>\n        <select ng-model=\"form.minSeverity\"><option value=\"warning\">προειδοποίηση+</option><option value=\"critical\">μόνο κρίσιμη</option><option value=\"info\">ενημέρωση+</option></select>\n        <input ng-model=\"form.cooldownSeconds\" type=\"number\" placeholder=\"δευτερόλεπτα αναμονής\">\n        <button ng-click=\"createSubscription()\">Εγγραφή</button>\n      </div>\n      <p>{{message}}</p>\n      <h3>Συνδρομές</h3>\n      <table class=\"bicing-table\"><tr><th>Χρήστης</th><th>Σταθμός</th><th>Κατεύθυνση</th><th>Θέμα</th><th></th></tr><tr ng-repeat=\"sub in subscriptions\"><td>{{sub.userLabel}}</td><td>{{sub.stationId}}</td><td>{{sub.direction}}</td><td>{{sub.mqttTopic}}</td><td><button ng-click=\"deleteSubscription(sub.id)\">διαγραφή</button></td></tr></table>\n    </div>\n  </div>\n  <div class=\"bicing-card\" style=\"margin-top:14px\">\n    <h3>Πρόσφατα γεγονότα</h3>\n    <table class=\"bicing-table\"><tr><th>Ώρα</th><th>Σοβαρότητα</th><th>Τύπος</th><th>Σταθμός</th><th>Τιμές</th></tr><tr ng-repeat=\"event in events\"><td>{{event.observedAt}}</td><td ng-class=\"'sev-' + event.severity\">{{event.severity}}</td><td>{{event.type}}</td><td>{{event.stationId}}</td><td>{{event.payload.values.bikesAvailable}} ποδήλατα / {{event.payload.values.docksAvailable}} θέσεις</td></tr></table>\n  </div>\n</div>\n<script>\n(function(scope){\n  const bbox={minLat:41.32,maxLat:41.48,minLon:2.05,maxLon:2.26};\n  async function json(url,opts){const r=await fetch(url,opts); if(!r.ok) throw new Error(await r.text()); return r.json();}\n  scope.health={}; scope.stations=[]; scope.events=[]; scope.subscriptions=[]; scope.form={userLabel:'demo-user',direction:'pickup',minSeverity:'warning',cooldownSeconds:900};\n  scope.dotStyle=function(s){const left=((s.lon-bbox.minLon)/(bbox.maxLon-bbox.minLon))*100; const top=(1-(s.lat-bbox.minLat)/(bbox.maxLat-bbox.minLat))*100; return {left:left+'%',top:top+'%'};};\n  scope.dotClass=function(s){if(!s.isRenting||!s.isReturning) return 'crit'; if((s.bikeAvailabilityRatio||0)<=0.1||(s.dockAvailabilityRatio||0)<=0.1) return 'warn'; return '';};\n  scope.load=async function(){try{scope.health=await json('/api/health'); scope.stations=(await json('/api/stations')).stations; scope.events=(await json('/api/events?limit=25')).events; scope.subscriptions=(await json('/api/subscriptions')).subscriptions; if(!scope.form.stationId&&scope.stations.length){scope.form.stationId=scope.stations[0].id;} scope.$applyAsync();}catch(e){scope.message=e.message; scope.$applyAsync();}};\n  scope.createSubscription=async function(){try{await json('/api/subscriptions',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(scope.form)}); scope.message='Η συνδρομή δημιουργήθηκε'; await scope.load();}catch(e){scope.message=e.message; scope.$applyAsync();}};\n  scope.deleteSubscription=async function(id){await fetch('/api/subscriptions/'+id,{method:'DELETE'}); await scope.load();};\n  scope.init=function(){scope.load(); setInterval(scope.load,15000);};\n})(scope);\n</script>",
+    "storeOutMessages": true,
+    "fwdInMessages": true,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 220,
+    "y": 100,
+    "wires": [
+      []
+    ]
+  }
+]

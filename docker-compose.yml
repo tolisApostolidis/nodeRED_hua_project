@@ -1,0 +1,38 @@
+services:
+  node-red:
+    build:
+      context: .
+      dockerfile: docker/node-red.Dockerfile
+    container_name: bicing-node-red
+    environment:
+      BICING_SQLITE: /data/bicing-data/bicing.sqlite
+      TZ: Europe/Madrid
+    ports:
+      - "1880:1880"
+    volumes:
+      - ./data:/data/bicing-data
+    depends_on:
+      - mosquitto
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: bicing-mosquitto
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./runtime/mosquitto/data:/mosquitto/data
+      - ./runtime/mosquitto/log:/mosquitto/log
+
+  bootstrap:
+    image: python:3.12-slim
+    profiles: ["bootstrap"]
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    command: >
+      sh -c "pip install --no-cache-dir -e . &&
+             python -m src.python.history_loader --download
+             --archive-url https://opendata-ajuntament.barcelona.cat/data/dataset/6aa3416d-ce1a-494d-861b-7bd07f069600/resource/aa833a84-e434-4139-a578-deffd73a592a/download
+             --data-dir data/raw --sqlite data/bicing.sqlite &&
+             python -m src.python.baselines --sqlite data/bicing.sqlite"

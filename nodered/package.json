@@ -1,0 +1,11 @@
+{
+  "name": "bicing-node-red-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "better-sqlite3": "^11.10.0",
+    "node-red-dashboard": "^3.6.6",
+    "node-red-contrib-web-worldmap": "^5.4.0",
+    "node-red-node-sqlite": "^1.1.1"
+  }
+}
